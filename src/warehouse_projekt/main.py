@@ -108,12 +108,27 @@ class PromptRequest(BaseModel):
 # so it works no matter which directory you launch the app from.
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
-# The click-only buttons are defined here as DATA, not as HTML. The template
-# loops over this list to build the <button> elements. Adding a button is now
-# a single line here -- no HTML editing, and no chance of a mistyped URL.
-CLICK_BUTTONS = [
-    {"label": "List products", "endpoint": "/api/list-products"},
-    {"label": "Count low stock", "endpoint": "/api/low-stock-count"},
+# The menu is defined here as DATA, not as HTML. Each entry is one top-level
+# menu, and its "items" are the buttons grouped under it -- that group is the
+# submenu. Adding a menu, or a button inside one, is just another dict here, so
+# you never retype an endpoint in the HTML (and cannot mistype it).
+#
+# An item may also have a "prompt" key. If present, the template renders a text
+# box next to the button and sends whatever is typed as {"prompt": ...}.
+MENU = [
+    {
+        "title": "Products",
+        "items": [
+            {"label": "List products", "endpoint": "/api/list-products"},
+            {"label": "Search", "endpoint": "/api/search", "prompt": "search term"},
+        ],
+    },
+    {
+        "title": "Stock",
+        "items": [
+            {"label": "Count low stock", "endpoint": "/api/low-stock-count"},
+        ],
+    },
 ]
 
 
@@ -135,7 +150,7 @@ def index(request: Request):
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"title": "Warehouse Control Panel", "click_buttons": CLICK_BUTTONS},
+        {"title": "Warehouse Control Panel", "menu": MENU},
     )
 
 

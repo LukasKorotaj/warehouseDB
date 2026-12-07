@@ -3,48 +3,185 @@
   Jinja2 template. The two special syntaxes are:
     {{ ... }}  -> insert a value (HTML-escaped automatically for safety)
     {% ... %}  -> a statement (loop, if, etc.)
-    {# ... \#\}  -> a comment that is NOT sent to the browser
+    {# ... #\}  -> a comment that is NOT sent to the browser
 
-  `title` and `click_buttons` below are passed in from main.py's index() route.
+  `title` and `menu` below are passed in from main.py's index() route.
 #}
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <title>{{ title }}</title>
+
+  <!--
+    Restore the saved theme BEFORE the page paints, so there is no flash of
+    the wrong colours when you reload with the light/dark toggle set.
+  -->
+  <script>
+    const savedTheme = localStorage.getItem("theme");
+    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+  </script>
+
   <style>
-    /* Minimal styling so it does not look totally broken. Change freely. */
-    body   { font-family: sans-serif; max-width: 640px; margin: 40px auto; }
-    button { padding: 8px 12px; margin: 4px 0; cursor: pointer; }
-    input  { padding: 6px; }
-    pre    { background: #f4f4f4; padding: 12px; white-space: pre-wrap; }
+    /*
+      COLOUR PALETTE
+      All colours are CSS variables, so the whole theme is changed in one
+      place. Dark is the default. To make a light theme, just change these
+      values (the [data-theme="light"] block below shows a light set).
+    */
+    :root {
+      --bg:      #1e1e1e;   /* page background          */
+      --panel:   #2a2a2a;   /* buttons / inputs / menus */
+      --hover:   #333333;   /* hovered / open surface   */
+      --fg:      #e6e6e6;   /* normal text              */
+      --muted:   #9aa0a6;   /* placeholder / secondary  */
+      --border:  #3a3a3a;   /* outlines                 */
+      --accent:  #4a9eff;   /* focus highlight          */
+      --code-bg: #141414;   /* result box background    */
+    }
+
+    /* The light palette, used when the toggle sets data-theme="light". */
+    [data-theme="light"] {
+      --bg:      #ffffff;
+      --panel:   #f7f7f7;
+      --hover:   #ececec;
+      --fg:      #1a1a1a;
+      --muted:   #666666;
+      --border:  #d0d0d0;
+      --accent:  #2563eb;
+      --code-bg: #f4f4f4;
+    }
+
+    /* Minimal layout so it does not look totally broken. Change freely. */
+    body   {
+      font-family: sans-serif;
+      max-width: 720px;
+      margin: 40px auto;
+      background: var(--bg);
+      color: var(--fg);
+    }
+    h1, h2 { font-weight: 600; }
+
+    button {
+      padding: 8px 12px;
+      margin: 4px 0;
+      cursor: pointer;
+      background: var(--panel);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+    button:hover { background: var(--hover); }
+    button:focus-visible { outline: 2px solid var(--accent); }
+
+    input {
+      padding: 6px;
+      background: var(--panel);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+    input::placeholder { color: var(--muted); }
+    input:focus-visible { outline: 2px solid var(--accent); }
+
+    pre {
+      background: var(--code-bg);
+      color: var(--fg);
+      padding: 12px;
+      white-space: pre-wrap;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+
+    /* The menu bar: the top-level menus sit next to each other. */
+    .menu        { display: flex; gap: 12px; margin-bottom: 16px; }
+    .menu-group  { position: relative; }
+
+    /* The clickable title of each menu. */
+    .menu-group > summary {
+      list-style: none;            /* hide the default triangle marker */
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--panel);
+      cursor: pointer;
+      user-select: none;
+    }
+    .menu-group > summary::-webkit-details-marker { display: none; }
+    .menu-group[open] > summary { background: var(--hover); }
+
+    /* The submenu panel that appears under an open menu. */
+    .submenu {
+      position: absolute;
+      z-index: 10;
+      min-width: 220px;
+      margin-top: 4px;
+      padding: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;      /* stack the buttons vertically */
+    }
+
+    /* A prompt action is a text box + its button, side by side. */
+    .prompt-row { display: flex; gap: 6px; align-items: center; }
+
+    /* The light/dark switch, pinned to the top-right corner. */
+    .theme-toggle {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      font-size: 16px;
+      line-height: 1;
+    }
   </style>
 </head>
 <body>
+  <!-- Light/dark switch. The script at the bottom wires it up. -->
+  <button id="theme-toggle" class="theme-toggle" title="Toggle light / dark">🌓</button>
+
   <h1>{{ title }}</h1>
 
   <!--
-    Click-only buttons.
-    Instead of typing one <button> per action (easy to mistype the URL),
-    we loop over the `click_buttons` list defined in main.py. To add a button
-    you just add an entry to that list -- no HTML changes needed.
+    MENU / SUBMENUS
+    We loop over the `menu` list defined in main.py. Each top-level entry
+    becomes a <details> element: clicking its <summary> opens and closes the
+    submenu of buttons inside it. <details> handles that open/close behaviour
+    by itself, so there is no JavaScript for it.
   -->
-  <h2>Click-only actions</h2>
-  {% for button in click_buttons %}
-    <button onclick="callApi('{{ button.endpoint }}')">{{ button.label }}</button>
-  {% endfor %}
+  <nav class="menu">
+    {% for menu_item in menu %}
+    <details class="menu-group">
+      <summary>{{ menu_item.title }}</summary>
 
-  <!--
-    Prompt button.
-    It reads whatever is typed in the input box and sends it as JSON
-    {"prompt": "..."} to the /api/search route.
-  -->
-  <h2>Prompt action</h2>
-  <input id="search-box" placeholder="search term" />
-  <button onclick="callApi('/api/search', { prompt: document.getElementById('search-box').value })">
-    Search
-  </button>
+      <div class="submenu">
+        {#
+          `loop.index` is the INNER (button) number. The inner loop would
+          shadow the outer one, so we save the outer (menu) number first.
+          Together they give every input box a unique id across the page.
+        #}
+        {% set menu_index = loop.index %}
+        {% for item in menu_item["items"] %}
+          {% if item.prompt %}
+            <!-- A prompt action: text box + button, inside this submenu. -->
+            <div class="prompt-row">
+              <input id="prompt-{{ menu_index }}-{{ loop.index }}"
+                     placeholder="{{ item.prompt }}" />
+              <button onclick="callPrompt('{{ item.endpoint }}', 'prompt-{{ menu_index }}-{{ loop.index }}')">
+                {{ item.label }}
+              </button>
+            </div>
+          {% else %}
+            <!-- A click-only action: pressing the button is enough. -->
+            <button onclick="callApi('{{ item.endpoint }}')">{{ item.label }}</button>
+          {% endif %}
+        {% endfor %}
+      </div>
+    </details>
+    {% endfor %}
+  </nav>
 
-  <!-- Results from the last button appear here. -->
+  <!-- Results from the last action appear here. -->
   <h2>Result</h2>
   <pre id="output">Nothing yet...</pre>
 
@@ -52,14 +189,14 @@
     // callApi POSTs to one of our routes and prints the JSON that comes back.
     //
     //   url  -> which backend route to call, e.g. "/api/list-products"
-    //   body -> optional object to send as JSON (prompt buttons use this)
+    //   body -> optional object to send as JSON (prompt actions use this)
     async function callApi(url, body) {
       // Build the request. We always send JSON.
       const options = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       };
-      // Only attach a body if this button actually has a prompt.
+      // Only attach a body if this action actually has a prompt.
       if (body) {
         options.body = JSON.stringify(body);
       }
@@ -69,6 +206,41 @@
       const data = await response.json();
       document.getElementById("output").textContent = JSON.stringify(data, null, 2);
     }
+
+    // callPrompt is used by prompt actions: it reads the text box whose id is
+    // `inputId` and sends its value to the endpoint as {"prompt": ...}.
+    function callPrompt(endpoint, inputId) {
+      const value = document.getElementById(inputId).value;
+      callApi(endpoint, { prompt: value });
+    }
+
+    // -----------------------------------------------------------------
+    // Only ONE submenu open at a time.
+    // Every <details> fires a "toggle" event when it opens or closes. When
+    // one opens, we close all the others.
+    // -----------------------------------------------------------------
+    const menuGroups = document.querySelectorAll(".menu-group");
+    menuGroups.forEach(function (group) {
+      group.addEventListener("toggle", function () {
+        if (group.open) {
+          menuGroups.forEach(function (other) {
+            if (other !== group) other.open = false;
+          });
+        }
+      });
+    });
+
+    // -----------------------------------------------------------------
+    // Light/dark toggle. Flips data-theme on <html> and remembers the choice.
+    // localStorage just stores a string in the browser, no backend involved.
+    // -----------------------------------------------------------------
+    document.getElementById("theme-toggle").addEventListener("click", function () {
+      const root = document.documentElement;
+      const current = root.getAttribute("data-theme");
+      const next = current === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      localStorage.setItem("theme", next);
+    });
   </script>
 </body>
 </html>
