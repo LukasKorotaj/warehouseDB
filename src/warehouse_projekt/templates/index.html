@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+{#
+  Jinja2 template. The two special syntaxes are:
+    {{ ... }}  -> insert a value (HTML-escaped automatically for safety)
+    {% ... %}  -> a statement (loop, if, etc.)
+    {# ... \#\}  -> a comment that is NOT sent to the browser
+
+  `title` and `click_buttons` below are passed in from main.py's index() route.
+#}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }}</title>
+  <style>
+    /* Minimal styling so it does not look totally broken. Change freely. */
+    body   { font-family: sans-serif; max-width: 640px; margin: 40px auto; }
+    button { padding: 8px 12px; margin: 4px 0; cursor: pointer; }
+    input  { padding: 6px; }
+    pre    { background: #f4f4f4; padding: 12px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+
+  <!--
+    Click-only buttons.
+    Instead of typing one <button> per action (easy to mistype the URL),
+    we loop over the `click_buttons` list defined in main.py. To add a button
+    you just add an entry to that list -- no HTML changes needed.
+  -->
+  <h2>Click-only actions</h2>
+  {% for button in click_buttons %}
+    <button onclick="callApi('{{ button.endpoint }}')">{{ button.label }}</button>
+  {% endfor %}
+
+  <!--
+    Prompt button.
+    It reads whatever is typed in the input box and sends it as JSON
+    {"prompt": "..."} to the /api/search route.
+  -->
+  <h2>Prompt action</h2>
+  <input id="search-box" placeholder="search term" />
+  <button onclick="callApi('/api/search', { prompt: document.getElementById('search-box').value })">
+    Search
+  </button>
+
+  <!-- Results from the last button appear here. -->
+  <h2>Result</h2>
+  <pre id="output">Nothing yet...</pre>
+
+  <script>
+    // callApi POSTs to one of our routes and prints the JSON that comes back.
+    //
+    //   url  -> which backend route to call, e.g. "/api/list-products"
+    //   body -> optional object to send as JSON (prompt buttons use this)
+    async function callApi(url, body) {
+      // Build the request. We always send JSON.
+      const options = {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      };
+      // Only attach a body if this button actually has a prompt.
+      if (body) {
+        options.body = JSON.stringify(body);
+      }
+
+      // Ask the backend for a result and show it on the page.
+      const response = await fetch(url, options);
+      const data = await response.json();
+      document.getElementById("output").textContent = JSON.stringify(data, null, 2);
+    }
+  </script>
+</body>
+</html>
