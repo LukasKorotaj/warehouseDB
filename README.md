@@ -12,15 +12,107 @@ potentially will not add just adds extra work.
 
 ```mermaid
 erDiagram
-  CUSTOMER ||--o{ ORDER : places
-  ORDER ||--|{ ITEM : contains
-  ORDER ||--|| ORDER_STATUS : has 
-  ITEM ||--|| LOC : has
-  ITEM ||--|{ NUM_IN_STOCK : has
-  ITEM o{--o{ DELIVERY : has
-  DELIVERY ||--|| DELIVERY_DATE : has
-  DELIVERY ||--|| DELIVERY_STATUS : has
-  WORKER ||--o{ ORDER : handles
+    PERSON {
+      int person_id PK
+      varchar(128) full_name
+      varchar(16) phone_number
+      varchar(128) email_adress
+    }
+
+    subgraph Organization
+        ORGANIZATION {
+          int organization_id PK
+          varchar(128) organization_name
+        }
+
+        ORGANIZATION_CONTACTS {
+            int org_contact PK
+            int organization_id FK
+            int person_id FK
+        }
+
+        ORGANIZATION ||--o{ ORGANIZATION_CONTACTS : has
+    end
+
+    ORGANIZATION_CONTACTS o{--|| PERSON : has
+
+
+    subgraph Worker
+        WORKER {
+            int worker_id PK
+            int person_id FK
+            varchar(5) alias
+            int total_orders
+            DATETIME contract_start
+        }
+
+        WORKER_CLOCK {
+            int worker_clock_id PK
+            int worker_id FK
+            DATETIME clock_in
+            DATETIME clock_out
+        }
+
+        EMERGENCY_CONTACT {
+            int emergecy_id PK
+            int worker_id FK
+            int person_id FK
+            varchar(100) relationship
+        }
+
+        WORKER ||--o{ WORKER_CLOCK : has
+
+        EMERGENCY_CONTACT o{--|| WORKER : has
+    end
+
+    EMERGENCY_CONTACT o{--|| PERSON : has
+    WORKER o|--|| PERSON : has
+
+    subgraph Order
+        ORDER {
+            int order_id PK
+            int link_id FK "organization_id OR person_id"
+            int worker_id FK
+            varchar(16) status
+            DATETIME order_placed_time
+            DATETIME assignment_time
+            DATETIME order_handled_time
+        }
+
+        ORDER_ITEM {
+            int order_item PK
+            int order_id FK
+            int product_id FK
+            int num_items
+        }
+
+        ORDER ||--|{ ORDER_ITEM : has
+    end
+
+    ORDER_ITEM o{--|| PRODUCT : has
+    ORDER o{--|| WORKER : handles
+
+    subgraph Product
+        PRODUCT {
+            int product_id PK
+            varchar(255) product_name
+            varchar(16) location
+            int stock
+        }
+
+        DELIVERY {
+            int delivery_id PK
+            int product_id FK
+            DATETIME order_placed_time
+            DATETIME expected_delivery_time
+            varchar(16) status
+        }
+
+        PRODUCT ||--o{ DELIVERY : has
+    end
+
+    PERSON ||--o{ ORDER : places
+    ORGANIZATION ||--o{ ORDER : places
 ```
 
 Diagram above gives a very high level look on the desired flow of the warehouse. 
