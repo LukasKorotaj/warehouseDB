@@ -78,6 +78,18 @@ erDiagram
             DATETIME assignment_time
             DATETIME order_handled_time
         }
+        
+       DELIVERY_ADRESS {
+           int order_id FK
+           int link_id FK "organization_id OR person_id"
+           varchar(128) full_name
+           varchar(128) email_adress
+           varchar(16) phone_number
+           varchar(255) house_adress
+           varchar(16) post_number
+           varchar(255) city
+
+       } 
 
         ORDER_ITEM {
             int order_item PK
@@ -87,6 +99,7 @@ erDiagram
         }
 
         ORDER ||--|{ ORDER_ITEM : has
+        ORDER |{--|| DELIVERY_ADRESS : has
     end
 
     ORDER_ITEM o{--|| PRODUCT : has
