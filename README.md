@@ -16,7 +16,7 @@ erDiagram
       int person_id PK
       varchar(128) full_name
       varchar(16) phone_number
-      varchar(128) email_adress
+      varchar(128) email_address
     }
 
     subgraph Organization
@@ -26,7 +26,7 @@ erDiagram
         }
 
         ORGANIZATION_CONTACTS {
-            int org_contact PK
+            int organization_contact_id PK
             int organization_id FK
             int person_id FK
         }
@@ -41,8 +41,7 @@ erDiagram
         WORKER {
             int worker_id PK
             int person_id FK
-            varchar(5) alias
-            int total_orders
+            varchar(10) alias
             DATETIME contract_start
         }
 
@@ -54,7 +53,7 @@ erDiagram
         }
 
         EMERGENCY_CONTACT {
-            int emergecy_id PK
+            int emergency_contact_id PK
             int worker_id FK
             int person_id FK
             varchar(100) relationship
@@ -69,9 +68,10 @@ erDiagram
     WORKER o|--|| PERSON : has
 
     subgraph Order
-        ORDER {
+        ORDERS {
             int order_id PK
-            int link_id FK "organization_id OR person_id"
+            int organization_id FK
+            int person_id FK
             int worker_id FK
             varchar(16) status
             DATETIME order_placed_time
@@ -79,44 +79,47 @@ erDiagram
             DATETIME order_handled_time
         }
         
-       DELIVERY_ADRESS {
-           int order_id FK
-           int link_id FK "organization_id OR person_id"
+       SHIPPING_TARGET {
+           int shipping_target_id FK
+           int organization_id FK
+           int person_id FK
            varchar(128) full_name
-           varchar(128) email_adress
+           varchar(128) email_address
            varchar(16) phone_number
-           varchar(255) house_adress
+           varchar(255) house_address
            varchar(16) post_number
            varchar(255) city
 
        } 
 
-        ORDER_ITEM {
-            int order_item PK
+        ORDERS_ITEM {
+            int order_item_id PK
             int order_id FK
             int product_id FK
             int num_items
         }
 
-        ORDER ||--|{ ORDER_ITEM : has
-        ORDER |{--|| DELIVERY_ADRESS : has
+        ORDERS ||--|{ ORDERS_ITEM : has
+        ORDERS ||--|| SHIPPING_TARGET : has
     end
 
-    ORDER_ITEM o{--|| PRODUCT : has
-    ORDER o{--|| WORKER : handles
+    ORDERS_ITEM o{--|| PRODUCT : has
+    ORDERS o{--o| WORKER : handles
 
     subgraph Product
         PRODUCT {
             int product_id PK
             varchar(255) product_name
             varchar(16) location
+            int price
             int stock
         }
 
         DELIVERY {
             int delivery_id PK
             int product_id FK
-            DATETIME order_placed_time
+            int quantity
+            DATETIME product_delivery_request_time
             DATETIME expected_delivery_time
             varchar(16) status
         }
@@ -124,8 +127,8 @@ erDiagram
         PRODUCT ||--o{ DELIVERY : has
     end
 
-    PERSON ||--o{ ORDER : places
-    ORGANIZATION ||--o{ ORDER : places
+    PERSON o|--o{ ORDERS : places
+    ORGANIZATION o|--o{ ORDERS : places
 ```
 
 Diagram above gives a very high level look on the desired flow of the warehouse. 
