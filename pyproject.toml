@@ -11,7 +11,7 @@ dependencies = [
     "bs4>=0.0.2",
     "faker>=40.69.0",
     "fastapi[standard]>=0.165.2",
-    "mysqlx-connector-python>=26.10.0",
+    "mysql-connector-python==9.5.0",
 ]
 
 [project.scripts]
