@@ -1,0 +1,5 @@
+# Ignore file backups
+backup/
+
+# Ignore scraped data
+data/
