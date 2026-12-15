@@ -1,0 +1,22 @@
+name: warehouseDB
+services:
+  warehouseDB:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: imrooting
+      MYSQL_DATABASE: WarehouseDB
+      MYSQL_USER: admin
+      MYSQL_PASSWORD: WageMinion2004
+    ports:
+      - "127.0.0.1:3313:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h127.0.0.1 -uadmin WarehouseDB -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+volumes:
+  mysql_data:
