@@ -1,9 +1,8 @@
-"""Seed the WarehouseDB database with product, person, org, and organic request data.
+"""Generate a self-contained ``02_data.sql`` file that seeds the WarehouseDB.
 
-Reads CSV files from ``generator/data/`` and ``scraper/data/`` and inserts them
-into the MySQL database configured in ``config.json``, creating workers,
-requests, clock records, emergency contacts, deliveries, and targets along the
-way.
+Reads CSV files from ``generator/data/`` and ``scraper/data/`` and writes every
+INSERT statement to a single SQL file (``02_data.sql`` by default) that can be
+piped into MySQL independently — no connector library needed at run time.
 
 Run from the project root (where pyproject.toml lives):
 
@@ -26,9 +25,6 @@ from pathlib import Path
 # Paths – everything relative to the project root
 # ---------------------------------------------------------------------------
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from config import connect  # type: ignore[import-untyped]  # noqa: E402
 GENERATOR_DATA = ROOT / "generator" / "data"
 SCRAPER_DATA = ROOT / "scraper" / "data"
 
@@ -42,19 +38,22 @@ PRODUCTS_CSV = SCRAPER_DATA / "electrokit_products.csv"
 # ---------------------------------------------------------------------------
 NUM_WORKERS = 12
 NUM_REQUESTS = 450
-ORG_REQUEST_RATIO = 0.30          # ~70 % of requests come from organizations
+NUM_PRODUCTS = 1000          # subset of the ~4000 scraped products
+ORG_REQUEST_RATIO = 0.30      # ~30 % of requests come from organizations
 MAX_ITEMS_PER_REQUEST = 20
 UNASSIGNED_REQUEST_RATIO = 0.10   # ~10 % of requests have no worker yet
 UNHANDLED_REQUEST_RATIO = 0.08    # ~8 % of requests are not fully handled
 
 # How far back requests can go (days before today, working days)
-# Small electronics → fast turnaround: one week of activity.
 REQUEST_WINDOW_DAYS = 7
 # How far back clock records go (two working weeks)
 CLOCK_WINDOW_DAYS = 14
 
-# Status progression for requests (order matters)
-STATUS_ORDER = ["debited", "queue", "waiting", "assigned", "handled"]
+# Normal status flow for requests: debited → queue → assigned → handled.
+# "waiting" is an edge-case injected rarely; it should never appear in the
+# normal chain because it would distort worker-speed stats.
+STATUS_FLOW = ["debited", "queue", "assigned", "handled"]
+WAITING_CHANCE = 0.03  # 3 % of requests get a "waiting" blip somewhere
 
 # Delivery statuses
 DELIVERY_STATUSES = ["placed", "debited", "in_transit", "delivered", "handled"]
@@ -66,6 +65,34 @@ RELATIONSHIPS = ["Partner", "Parent", "Sibling", "Friend"]
 AISLE_LETTERS = list("ABCDEFGH")
 BIN_CODES = ["AA", "AB", "AC", "AD", "BA", "BB", "BC", "BD",
              "CA", "CB", "CC", "CD", "DA", "DB", "DC", "DD"]
+
+OUTPUT_FILE = ROOT / "02_data.sql"
+
+
+# ---------------------------------------------------------------------------
+# SQL-value formatters
+# ---------------------------------------------------------------------------
+
+def _esc(s: str) -> str:
+    """Escape a string for a MySQL quoted literal and wrap in single quotes."""
+    return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _lit(v: object) -> str:
+    """Convert a Python value to a SQL literal."""
+    if v is None:
+        return "NULL"
+    if isinstance(v, bool):
+        return "1" if v else "0"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return f"{v:.2f}"
+    if isinstance(v, datetime):
+        return _esc(v.strftime("%Y-%m-%d %H:%M:%S"))
+    if isinstance(v, date):
+        return _esc(v.isoformat())
+    return _esc(str(v))
 
 
 # ---------------------------------------------------------------------------
@@ -105,252 +132,282 @@ def make_location() -> str:
 
 
 # ---------------------------------------------------------------------------
-# Insertion helpers (all use the same connection, commit at the end)
+# SQL-generation helpers  (each returns a list of INSERT strings)
 # ---------------------------------------------------------------------------
 
-def insert_people(cur, people_data: list[dict[str, str]]) -> list[int]:
-    """Insert people.csv rows → Person table. Returns list of person_ids."""
-    ids: list[int] = []
-    sql = "INSERT INTO Person (full_name, email_address, phone_number) VALUES (%s, %s, %s)"
-    for row in people_data:
-        cur.execute(sql, (row["full_name"], row["email_address"], row["phone_number"]))
-        ids.append(cur.lastrowid)
-    return ids
+def gen_people(people_data: list[dict[str, str]]) -> tuple[list[str], int]:
+    """Generate INSERTs for Person. Returns (lines, next_id)."""
+    lines: list[str] = []
+    for i, row in enumerate(people_data, start=1):
+        vals = f"{i}, {_esc(row['full_name'])}, {_esc(row['phone_number'])}, {_esc(row['email_address'])}"
+        lines.append(f"INSERT INTO Person (person_id, full_name, phone_number, email_address) VALUES ({vals});")
+    return lines, len(people_data) + 1
 
 
-def insert_organizations(cur, org_data: list[dict[str, str]]) -> list[int]:
-    """Insert organizations.csv rows → Organization table. Returns list of org_ids."""
-    ids: list[int] = []
-    sql = "INSERT INTO Organization (organization_name) VALUES (%s)"
-    for row in org_data:
-        cur.execute(sql, (row["organization_name"],))
-        ids.append(cur.lastrowid)
-    return ids
+def gen_organizations(org_data: list[dict[str, str]]) -> tuple[list[str], int]:
+    """Generate INSERTs for Organization. Returns (lines, next_id)."""
+    lines: list[str] = []
+    for i, row in enumerate(org_data, start=1):
+        lines.append(f"INSERT INTO Organization (organization_id, organization_name) VALUES ({i}, {_esc(row['organization_name'])});")
+    return lines, len(org_data) + 1
 
 
-def insert_org_contacts(cur, org_ids: list[int], person_ids: list[int]) -> None:
+def gen_org_contacts(org_ids: list[int], person_ids: list[int]) -> list[str]:
     """Assign 1–3 random people as contacts for each organization."""
-    sql = "INSERT INTO OrganizationContacts (organization_id, person_id) VALUES (%s, %s)"
+    lines: list[str] = []
+    cid = 1
     for oid in org_ids:
         num_contacts = random.randint(1, min(3, len(person_ids)))
         chosen = random.sample(person_ids, num_contacts)
         for pid in chosen:
-            cur.execute(sql, (oid, pid))
+            lines.append(f"INSERT INTO OrganizationContacts (organization_contact_id, organization_id, person_id) VALUES ({cid}, {oid}, {pid});")
+            cid += 1
+    return lines
 
 
-def insert_workers(cur, person_ids: list[int]) -> tuple[list[int], set[int]]:
-    """Pick NUM_WORKERS people as workers, insert into Worker.
+def gen_workers(person_ids: list[int], people_data: list[dict[str, str]]) -> tuple[list[str], list[int], set[int]]:
+    """Pick NUM_WORKERS people as workers.
 
-    Returns (worker_ids, worker_person_ids) — the set of person_ids that are
-    now workers, so callers can exclude them when picking emergency contacts.
+    Returns (lines, worker_ids, worker_person_ids).
     """
     worker_person_ids = random.sample(person_ids, NUM_WORKERS)
+    # Build a name lookup from people_data (CSV order matches person_id)
+    idx_to_name: dict[int, str] = {}
+    for i, row in enumerate(people_data, start=1):
+        idx_to_name[i] = row["full_name"]
+
+    lines: list[str] = []
     worker_ids: list[int] = []
-
-    # We need names to generate aliases, so fetch them
-    placeholders = ",".join(["%s"] * len(worker_person_ids))
-    cur.execute(
-        f"SELECT person_id, full_name FROM Person WHERE person_id IN ({placeholders})",
-        tuple(worker_person_ids),
-    )
-    pid_name: dict[int, str] = {row[0]: row[1] for row in cur.fetchall()}
-
     today = date.today()
-    sql = "INSERT INTO Worker (person_id, alias, contract_start) VALUES (%s, %s, %s)"
-    for pid in worker_person_ids:
-        alias = alias_from_name(pid_name[pid])
-        # contract start sometime in last 3 years
+    for wid, pid in enumerate(worker_person_ids, start=1):
+        alias = alias_from_name(idx_to_name[pid])
         contract = rand_date(today - timedelta(days=365 * 3), today - timedelta(days=30))
-        cur.execute(sql, (pid, alias, contract))
-        worker_ids.append(cur.lastrowid)
-    return worker_ids, set(worker_person_ids)
+        lines.append(f"INSERT INTO Worker (worker_id, person_id, alias, contract_start) VALUES ({wid}, {pid}, {_esc(alias)}, {_lit(contract)});")
+        worker_ids.append(wid)
+    return lines, worker_ids, set(worker_person_ids)
 
 
-def insert_emergency_contacts(cur, worker_ids: list[int], person_ids: list[int],
-                              worker_person_ids: set[int]) -> None:
-    """Add 1–2 emergency contacts per worker (not the worker themselves)."""
-    sql = ("INSERT INTO EmergencyContact (worker_id, person_id, relationship) "
-           "VALUES (%s, %s, %s)")
+def gen_emergency_contacts(worker_ids: list[int], person_ids: list[int],
+                           worker_person_ids: set[int]) -> list[str]:
+    """Add 1–2 emergency contacts per worker."""
     available = [p for p in person_ids if p not in worker_person_ids]
     if not available:
-        return
+        return []
+    lines: list[str] = []
+    eid = 1
     for wid in worker_ids:
         for _ in range(random.randint(1, 2)):
             pid = random.choice(available)
             rel = random.choice(RELATIONSHIPS)
-            cur.execute(sql, (wid, pid, rel))
+            lines.append(f"INSERT INTO EmergencyContact (emergency_contact_id, worker_id, person_id, relationship) VALUES ({eid}, {wid}, {pid}, {_esc(rel)});")
+            eid += 1
+    return lines
 
 
-def insert_worker_clocks(cur, worker_ids: list[int]) -> None:
-    """Generate realistic clock-in/out records for the last CLOCK_WINDOW_DAYS."""
+def gen_worker_clocks(worker_ids: list[int]) -> list[str]:
+    """Generate clock-in/out records for the last CLOCK_WINDOW_DAYS."""
     today = date.today()
     start = today - timedelta(days=CLOCK_WINDOW_DAYS)
-    sql = ("INSERT INTO WorkerClock (worker_id, clock_in, clock_out) "
-           "VALUES (%s, %s, %s)")
-
+    lines: list[str] = []
+    cid = 1
     for wid in worker_ids:
-        # Each worker has ~60-80% of weekdays with a shift
         current = start
         while current <= today:
-            if current.weekday() < 5 and random.random() < 0.75:  # weekday, 75% chance
-                # Clock in: 06:30 – 09:00
+            if current.weekday() < 5 and random.random() < 0.75:
                 in_h = random.randint(6, 9)
                 in_m = random.randint(0, 59)
                 clock_in = datetime(current.year, current.month, current.day, in_h, in_m, 0)
-                # Shift length: 5–10 hours
                 shift = timedelta(hours=random.randint(5, 10),
                                   minutes=random.randint(0, 59))
                 clock_out = clock_in + shift
-                cur.execute(sql, (wid, clock_in, clock_out))
+                lines.append(f"INSERT INTO WorkerClock (worker_clock_id, worker_id, clock_in, clock_out) VALUES ({cid}, {wid}, {_lit(clock_in)}, {_lit(clock_out)});")
+                cid += 1
             current += timedelta(days=1)
+    return lines
 
 
-def insert_products(cur, product_data: list[dict[str, str]]) -> list[int]:
-    """Insert scraped products → Product table. Returns list of product_ids."""
-    ids: list[int] = []
-    sql = ("INSERT INTO Product (product_name, location, price, stock) "
-           "VALUES (%s, %s, %s, %s)")
-    for row in product_data:
+def gen_products(product_data: list[dict[str, str]]) -> tuple[list[str], list[int]]:
+    """Generate INSERTs for Product (subset of NUM_PRODUCTS). Returns (lines, product_ids)."""
+    chosen = random.sample(product_data, NUM_PRODUCTS)
+    lines: list[str] = []
+    product_ids: list[int] = []
+    for pid, row in enumerate(chosen, start=1):
         name = row["product_name"]
         price = float(row["price"])
         stock = int(row["stock"])
         location = make_location()
-        cur.execute(sql, (name, location, price, stock))
-        ids.append(cur.lastrowid)
-    return ids
+        lines.append(f"INSERT INTO Product (product_id, product_name, location, price, stock) VALUES ({pid}, {_esc(name)}, {_esc(location)}, {_lit(price)}, {stock});")
+        product_ids.append(pid)
+    return lines, product_ids
 
 
-def insert_stock_deliveries(cur, product_ids: list[int]) -> None:
-    """Place some stock-delivery orders for ~5 % of products."""
+def gen_stock_deliveries(product_ids: list[int]) -> list[str]:
+    """Place stock-delivery orders for ~5 % of products."""
     today = date.today()
-    sql = ("INSERT INTO StockDelivery "
-           "(product_id, quantity, order_placed, expected_delivery_time, status) "
-           "VALUES (%s, %s, %s, %s, %s)")
-    num_deliveries = max(1, len(product_ids) // 20)  # ~5%
+    num_deliveries = max(1, len(product_ids) // 20)
     chosen = random.sample(product_ids, num_deliveries)
-    for pid in chosen:
+    lines: list[str] = []
+    for did, pid in enumerate(chosen, start=1):
         qty = random.randint(10, 200)
         ordered = rand_date(today - timedelta(days=60), today)
         expected = ordered + timedelta(days=random.randint(2, 14))
         status = random.choice(DELIVERY_STATUSES)
-        cur.execute(sql, (pid, qty, ordered, expected, status))
+        lines.append(f"INSERT INTO StockDelivery (delivery_id, product_id, quantity, order_placed, expected_delivery_time, status) VALUES ({did}, {pid}, {qty}, {_lit(ordered)}, {_lit(expected)}, {_esc(status)});")
+    return lines
 
 
-def insert_requests(cur, org_ids: list[int], person_ids: list[int],
-                    worker_ids: list[int]) -> list[int]:
-    """Insert ~NUM_REQUESTS requests with organic spread over time.
+def gen_requests(org_ids: list[int], person_ids: list[int],
+                 worker_ids: list[int]) -> tuple[list[str], list[dict]]:
+    """Generate INSERTs for Request.
 
-    Returns list of request_ids."""
-    today = date.today()
-    request_ids: list[int] = []
-    sql = ("INSERT INTO Request (organization_id, person_id, worker_id) "
-           "VALUES (%s, %s, %s)")
-
-    for _ in range(NUM_REQUESTS):
+    Returns (lines, request_meta) where each meta dict has keys:
+      request_id, is_org, org_id, person_id
+    (needed later by target generation).
+    """
+    lines: list[str] = []
+    meta: list[dict] = []
+    for rid in range(1, NUM_REQUESTS + 1):
         is_org = random.random() < ORG_REQUEST_RATIO
         org_id = random.choice(org_ids) if is_org else None
         pid = random.choice(person_ids) if not is_org else None
 
-        # ~10 % unassigned
-        worker_id = None
-        if random.random() >= UNASSIGNED_REQUEST_RATIO:
-            worker_id = random.choice(worker_ids)
+        has_worker = random.random() >= UNASSIGNED_REQUEST_RATIO
+        worker_id = random.choice(worker_ids) if has_worker else None
 
-        cur.execute(sql, (org_id, pid, worker_id))
-        request_ids.append(cur.lastrowid)
-    return request_ids
+        oid_lit = _lit(org_id)
+        pid_lit = _lit(pid)
+        wid_lit = _lit(worker_id)
+        lines.append(f"INSERT INTO Request (request_id, organization_id, person_id, worker_id) VALUES ({rid}, {oid_lit}, {pid_lit}, {wid_lit});")
+        meta.append({"request_id": rid, "is_org": is_org, "org_id": org_id, "person_id": pid, "has_worker": has_worker})
+    return lines, meta
 
 
-def insert_request_items(cur, request_ids: list[int], product_ids: list[int]) -> None:
+def gen_request_items(request_ids: list[int], product_ids: list[int]) -> list[str]:
     """Add 1–MAX_ITEMS_PER_REQUEST items to each request."""
-    sql = ("INSERT INTO RequestItem (request_id, product_id, num_items) "
-           "VALUES (%s, %s, %s)")
+    lines: list[str] = []
+    riid = 1
     for rid in request_ids:
         num_items = random.randint(1, MAX_ITEMS_PER_REQUEST)
         chosen = random.sample(product_ids, num_items)
         for pid in chosen:
             qty = random.randint(1, 25)
-            cur.execute(sql, (rid, pid, qty))
+            lines.append(f"INSERT INTO RequestItem (request_item_id, request_id, product_id, num_items) VALUES ({riid}, {rid}, {pid}, {qty});")
+            riid += 1
+    return lines
 
 
-def insert_request_status_history(cur, request_ids: list[int]) -> None:
-    """Generate a status-progression chain for each request.
+def gen_request_status_history(request_meta: list[dict]) -> list[str]:
+    """Generate a monotonically-increasing status chain for each request.
 
-    Most requests reach 'handled'; ~8 % of the most recent ones stop earlier
-    (still in progress). Earlier requests are more likely to be fully handled.
+    Normal flow:  debited → queue → assigned → handled
+    Unassigned requests (worker_id IS NULL) can never pass "queue" — they have
+    no worker to assign to.
+    ~3 % of assigned requests get a "waiting" blip after "assigned" (edge case).
+    ~8 % of the most recent requests stop before "handled" (still in progress).
+
+    Timestamps are strictly increasing — each step adds a random gap to the
+    previous one, mirroring how NOW() would behave in production.
     """
-    today = datetime.now()
-    sql = ("INSERT INTO RequestStatusHistory (request_id, status, status_time) "
-           "VALUES (%s, %s, %s)")
+    today = date.today()
+    lines: list[str] = []
+    shid = 1
 
-    # Sort by their natural order (roughly chrono, since we inserted them in a loop)
-    for idx, rid in enumerate(request_ids):
-        # Determine how far this request goes in the status chain.
-        # Recent requests (higher idx) have a chance of being incomplete.
-        is_recent = idx > len(request_ids) * (1 - UNHANDLED_REQUEST_RATIO)
-        if is_recent and random.random() < 0.5:
-            # Stop somewhere before 'handled'
-            last_status_idx = random.randint(1, len(STATUS_ORDER) - 2)
+    for idx, rm in enumerate(request_meta):
+        rid = rm["request_id"]
+        has_worker = rm["has_worker"]
+
+        # Build the status list for this request.
+        is_recent = idx > len(request_meta) * (1 - UNHANDLED_REQUEST_RATIO)
+        incomplete = is_recent and random.random() < 0.5
+
+        if not has_worker:
+            # Unassigned — can only be debited → queue (or just debited).
+            cut = random.randint(1, 2)  # 1 = stop at debited, 2 = stop at queue
+            statuses = list(STATUS_FLOW[:cut])
+        elif incomplete:
+            cut = random.randint(1, len(STATUS_FLOW) - 2)
+            statuses = list(STATUS_FLOW[:cut])
         else:
-            last_status_idx = len(STATUS_ORDER) - 1  # 'handled'
+            statuses = list(STATUS_FLOW)
 
-        # The request's first status roughly corresponds to its position in time.
-        # Spread the status times with increasing gaps.
-        base_time = today - timedelta(days=random.randint(0, REQUEST_WINDOW_DAYS))
+        # Rare edge case: inject "waiting" after "assigned" (only when assigned exists)
+        if has_worker and not incomplete and random.random() < WAITING_CHANCE:
+            try:
+                pos = statuses.index("assigned")
+                statuses.insert(pos + 1, "waiting")
+            except ValueError:
+                pass
 
-        for si in range(last_status_idx + 1):
-            status = STATUS_ORDER[si]
-            # Small items → fast flow. 5–90 minutes between status steps.
-            offset_minutes = si * random.randint(5, 90)
-            status_time = base_time + timedelta(minutes=offset_minutes)
-            cur.execute(sql, (rid, status, status_time))
+        # Random day within the window, random start time 06:00–18:00 (business hours).
+        day = rand_date(today - timedelta(days=REQUEST_WINDOW_DAYS), today)
+        h = random.randint(6, 18)
+        m = random.randint(0, 59)
+        s = random.randint(0, 59)
+        current = datetime(day.year, day.month, day.day, h, m, s)
+
+        for status in statuses:
+            lines.append(
+                f"INSERT INTO RequestStatusHistory "
+                f"(request_status_history_id, request_id, status, status_time) "
+                f"VALUES ({shid}, {rid}, {_esc(status)}, {_lit(current)});"
+            )
+            shid += 1
+            # Advance by 5–120 minutes for the next status
+            gap = timedelta(minutes=random.randint(5, 120))
+            if status == "waiting":
+                gap = timedelta(hours=random.randint(2, 48))  # longer hold
+            current += gap
+
+    return lines
 
 
-def insert_targets(cur, request_ids: list[int],
-                   people_data: list[dict[str, str]],
-                   addresses_data: list[dict[str, str]]) -> None:
-    """For each request, insert either an IndividualTarget or OrganizationTarget.
-
-    We fetch the org_id/person_id from Request to decide which.
-    """
-    ind_sql = ("INSERT INTO IndividualTarget "
-               "(person_id, full_name, email_address, address, post_number, city) "
-               "VALUES (%s, %s, %s, %s, %s, %s)")
-    org_sql = ("INSERT INTO OrganizationTarget "
-               "(organization_id, address, post_number, city) "
-               "VALUES (%s, %s, %s, %s)")
-
-    for rid in request_ids:
-        cur.execute(
-            "SELECT organization_id, person_id FROM Request WHERE request_id = %s",
-            (rid,),
-        )
-        row = cur.fetchone()
-        if row is None:
-            continue
-        org_id, pid = row
-
+def gen_targets(request_meta: list[dict],
+                people_data: list[dict[str, str]],
+                addresses_data: list[dict[str, str]]) -> list[str]:
+    """For each request, insert either an IndividualTarget or OrganizationTarget."""
+    lines: list[str] = []
+    it_id = 1
+    ot_id = 1
+    for rm in request_meta:
         addr = random.choice(addresses_data)
-
-        if org_id is not None:
-            cur.execute(org_sql, (
-                org_id,
-                addr["house_address"],
-                int(addr["post_number"]),
-                addr["city"],
-            ))
+        if rm["is_org"]:
+            lines.append(f"INSERT INTO OrganizationTarget (organization_target_id, organization_id, address, post_number, city) VALUES ({ot_id}, {rm['org_id']}, {_esc(addr['house_address'])}, {int(addr['post_number'])}, {_esc(addr['city'])});")
+            ot_id += 1
         else:
-            # Use a random person from the CSV for the target's name/email,
-            # since delivery addresses can differ from the billing contact.
             person_row = random.choice(people_data)
-            cur.execute(ind_sql, (
-                pid,
-                person_row["full_name"],
-                person_row["email_address"],
-                addr["house_address"],
-                int(addr["post_number"]),
-                addr["city"],
-            ))
+            lines.append(f"INSERT INTO IndividualTarget (individual_target_id, person_id, full_name, email_address, address, post_number, city) VALUES ({it_id}, {rm['person_id']}, {_esc(person_row['full_name'])}, {_esc(person_row['email_address'])}, {_esc(addr['house_address'])}, {int(addr['post_number'])}, {_esc(addr['city'])});")
+            it_id += 1
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# SQL-file writer
+# ---------------------------------------------------------------------------
+
+class SqlFile:
+    """Accumulate SQL lines and write them to a file with section headers."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._sections: list[tuple[str, list[str]]] = []
+
+    def section(self, heading: str, lines: list[str]) -> None:
+        self._sections.append((heading, lines))
+
+    def write(self) -> int:
+        total = 0
+        with self._path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write("-- ============================================================\n")
+            fh.write("--  WarehouseDB seed data  (generated by seeder/seed_db.py)\n")
+            fh.write("-- ============================================================\n")
+            fh.write("USE WarehouseDB;\n\n")
+            for heading, lines in self._sections:
+                fh.write(f"-- {heading}\n")
+                for line in lines:
+                    fh.write(line + "\n")
+                fh.write("\n")
+                total += len(lines)
+        return total
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +418,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seed", type=int, default=None,
                         help="seed the RNG for reproducible output")
+    parser.add_argument("-o", "--out", type=Path, default=OUTPUT_FILE,
+                        help=f"output SQL file (default: {OUTPUT_FILE.name})")
     return parser.parse_args()
 
 
@@ -370,13 +429,13 @@ def main() -> None:
         random.seed(args.seed)
 
     print("=" * 60)
-    print("  WarehouseDB Seeder")
+    print("  WarehouseDB SQL Generator")
     if args.seed is not None:
         print(f"  RNG seed: {args.seed}")
     print("=" * 60)
 
     # 1. Read all CSV data ------------------------------------------------
-    print("\n[1/4] Reading CSV files …")
+    print("\n[1/3] Reading CSV files …")
     people_data = read_csv(PEOPLE_CSV)
     org_data = read_csv(ORGANIZATIONS_CSV)
     addresses_data = read_csv(ADDRESSES_CSV)
@@ -384,82 +443,75 @@ def main() -> None:
     print(f"       people  : {len(people_data):>5,}")
     print(f"       orgs    : {len(org_data):>5,}")
     print(f"       addresses: {len(addresses_data):>5,}")
-    print(f"       products: {len(product_data):>5,}")
+    print(f"       products: {len(product_data):>5,}  (will use {NUM_PRODUCTS:,})")
 
-    # 2. Connect to MySQL ------------------------------------------------
-    print("\n[2/4] Connecting to MySQL …")
-    conn = connect()
-    cur = conn.cursor()
-    print("       connected ✓")
+    # 2. Generate SQL -----------------------------------------------------
+    print("\n[2/3] Generating SQL statements …")
+    sql = SqlFile(args.out)
 
-    try:
-        # 3. Insert base entities ----------------------------------------
-        print("\n[3/4] Inserting data …")
+    person_lines, _ = gen_people(people_data)
+    sql.section("Person", person_lines)
+    print(f"       Person            : {len(person_lines):>6,} rows")
 
-        print("       → Person …")
-        person_ids = insert_people(cur, people_data)
-        print(f"         {len(person_ids)} rows")
+    org_lines, _ = gen_organizations(org_data)
+    sql.section("Organization", org_lines)
+    print(f"       Organization      : {len(org_lines):>6,} rows")
 
-        print("       → Organization …")
-        org_ids = insert_organizations(cur, org_data)
-        print(f"         {len(org_ids)} rows")
+    # Build ID lists from what we know (CSV order = insert order, 1-based)
+    person_ids = list(range(1, len(people_data) + 1))
+    org_ids = list(range(1, len(org_data) + 1))
 
-        print("       → OrganizationContacts …")
-        insert_org_contacts(cur, org_ids, person_ids)
-        print("         done")
+    oc_lines = gen_org_contacts(org_ids, person_ids)
+    sql.section("OrganizationContacts", oc_lines)
+    print(f"       OrganizationContacts: {len(oc_lines):>6,} rows")
 
-        print("       → Worker …")
-        worker_ids, worker_person_ids = insert_workers(cur, person_ids)
-        print(f"         {len(worker_ids)} workers")
+    worker_lines, worker_ids, worker_person_ids = gen_workers(person_ids, people_data)
+    sql.section("Worker", worker_lines)
+    print(f"       Worker            : {len(worker_lines):>6,} rows")
 
-        print("       → EmergencyContact …")
-        insert_emergency_contacts(cur, worker_ids, person_ids, worker_person_ids)
-        print("         done")
+    ec_lines = gen_emergency_contacts(worker_ids, person_ids, worker_person_ids)
+    sql.section("EmergencyContact", ec_lines)
+    print(f"       EmergencyContact  : {len(ec_lines):>6,} rows")
 
-        print("       → WorkerClock …")
-        insert_worker_clocks(cur, worker_ids)
-        print("         done")
+    wc_lines = gen_worker_clocks(worker_ids)
+    sql.section("WorkerClock", wc_lines)
+    print(f"       WorkerClock       : {len(wc_lines):>6,} rows")
 
-        print("       → Product …")
-        product_ids = insert_products(cur, product_data)
-        print(f"         {len(product_ids)} rows")
+    prod_lines, product_ids = gen_products(product_data)
+    sql.section("Product", prod_lines)
+    print(f"       Product           : {len(prod_lines):>6,} rows")
 
-        print("       → StockDelivery …")
-        insert_stock_deliveries(cur, product_ids)
-        print("         done")
+    sd_lines = gen_stock_deliveries(product_ids)
+    sql.section("StockDelivery", sd_lines)
+    print(f"       StockDelivery     : {len(sd_lines):>6,} rows")
 
-        print("       → Request …")
-        request_ids = insert_requests(cur, org_ids, person_ids, worker_ids)
-        print(f"         {len(request_ids)} requests")
+    req_lines, request_meta = gen_requests(org_ids, person_ids, worker_ids)
+    sql.section("Request", req_lines)
+    print(f"       Request           : {len(req_lines):>6,} rows")
 
-        print("       → RequestItem …")
-        insert_request_items(cur, request_ids, product_ids)
-        print("         done")
+    request_ids = list(range(1, NUM_REQUESTS + 1))
 
-        print("       → RequestStatusHistory …")
-        insert_request_status_history(cur, request_ids)
-        print("         done")
+    ri_lines = gen_request_items(request_ids, product_ids)
+    sql.section("RequestItem", ri_lines)
+    print(f"       RequestItem       : {len(ri_lines):>6,} rows")
 
-        print("       → IndividualTarget / OrganizationTarget …")
-        insert_targets(cur, request_ids, people_data, addresses_data)
-        print("         done")
+    rsh_lines = gen_request_status_history(request_meta)
+    sql.section("RequestStatusHistory", rsh_lines)
+    print(f"       RequestStatusHistory: {len(rsh_lines):>6,} rows")
 
-        # 4. Commit ------------------------------------------------------
-        print("\n[4/4] Committing …")
-        conn.commit()
-        print("       committed ✓")
+    tgt_lines = gen_targets(request_meta, people_data, addresses_data)
+    sql.section("IndividualTarget / OrganizationTarget", tgt_lines)
+    print(f"       Targets           : {len(tgt_lines):>6,} rows")
 
-    except Exception:
-        conn.rollback()
-        print("\n!!! An error occurred, rolled back !!!", file=sys.stderr)
-        raise
-    finally:
-        cur.close()
-        conn.close()
+    # 3. Write file -------------------------------------------------------
+    print(f"\n[3/3] Writing {args.out} …")
+    total = sql.write()
+    file_size = args.out.stat().st_size
+    print(f"       {total:,} statements  ({file_size / 1024:.0f} KiB)")
 
     # Summary ------------------------------------------------------------
     print("\n" + "=" * 60)
-    print("  Seeding complete!")
+    print(f"  Done → {args.out}")
     print("=" * 60)
     print(f"  {len(person_ids):>5,} people")
     print(f"  {len(org_ids):>5,} organizations")
