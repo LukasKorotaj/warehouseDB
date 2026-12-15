@@ -1,4 +1,24 @@
 # Warehouse Database Project
+
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+NOT FINISHED!
+
+If you see this text this means it is still not morning. It will be done before 09:00. pls.
+
+
 This is a project for DEV26M_DTB. I am planning on simulating a warehouse 
 with a MySQL database. The warehouse is inspired by a warehouse I work out 
 that specializes in small electronics (capacitors, resistors, microcontrollers, ...).
