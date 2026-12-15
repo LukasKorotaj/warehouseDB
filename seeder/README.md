@@ -31,6 +31,9 @@ docker compose up -d
 
 # Run the seeder:
 uv run python seeder/seed_db.py
+
+# Reproducible run (same random choices every time):
+uv run python seeder/seed_db.py --seed 42
 ```
 
 The script is **not idempotent** — each run inserts new rows on top of whatever
@@ -53,4 +56,9 @@ UNASSIGNED_REQUEST_RATIO = 0.10
 UNHANDLED_REQUEST_RATIO = 0.08
 REQUEST_WINDOW_DAYS = 7
 CLOCK_WINDOW_DAYS = 14
+```
+
+Or pass `--seed 42` for a fully reproducible run (same workers picked, same
+requests, same clock records — everything deterministic given the same CSV
+inputs and seed).
 ```

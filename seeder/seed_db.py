@@ -8,10 +8,14 @@ way.
 Run from the project root (where pyproject.toml lives):
 
     uv run python seeder/seed_db.py
+    uv run python seeder/seed_db.py --seed 42   # reproducible run
+
+Use ``--help`` to see every option.
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import random
 import sys
@@ -353,9 +357,22 @@ def insert_targets(cur, request_ids: list[int],
 # Main
 # ---------------------------------------------------------------------------
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--seed", type=int, default=None,
+                        help="seed the RNG for reproducible output")
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
+    if args.seed is not None:
+        random.seed(args.seed)
+
     print("=" * 60)
     print("  WarehouseDB Seeder")
+    if args.seed is not None:
+        print(f"  RNG seed: {args.seed}")
     print("=" * 60)
 
     # 1. Read all CSV data ------------------------------------------------
