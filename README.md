@@ -79,14 +79,22 @@ erDiagram
             DATETIME order_handled_time
         }
         
-       SHIPPING_TARGET {
-           int shipping_target_id FK
-           int organization_id FK
+       INDIVIDUAL_TARGET {
+           int shipping_target_id PK
            int person_id FK
            varchar(128) full_name
            varchar(128) email_address
            varchar(16) phone_number
-           varchar(255) house_address
+           varchar(255) address
+           varchar(16) post_number
+           varchar(255) city
+
+       } 
+
+       ORGANIZATION_TARGET {
+           int shipping_target_id PK
+           int organization_id FK
+           varchar(255) address
            varchar(16) post_number
            varchar(255) city
 
@@ -100,7 +108,8 @@ erDiagram
         }
 
         ORDERS ||--|{ ORDERS_ITEM : has
-        ORDERS ||--|| SHIPPING_TARGET : has
+        ORDERS ||--o| INDIVIDUAL_TARGET : has
+        ORDERS ||--o| ORGANIZATION_TARGET : has
     end
 
     ORDERS_ITEM o{--|| PRODUCT : has
