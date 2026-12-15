@@ -13,16 +13,16 @@ potentially will not add just adds extra work.
 ```mermaid
 erDiagram
     PERSON {
-      int person_id PK
-      varchar(128) full_name
-      varchar(16) phone_number
-      varchar(128) email_address
+        int person_id PK
+        varchar(100) full_name
+        varchar(20) phone_number
+        varchar(100) email_address
     }
 
     subgraph Organization
         ORGANIZATION {
-          int organization_id PK
-          varchar(128) organization_name
+            int organization_id PK
+            varchar(100) organization_name
         }
 
         ORGANIZATION_CONTACTS {
@@ -42,14 +42,14 @@ erDiagram
             int worker_id PK
             int person_id FK
             varchar(10) alias
-            DATETIME contract_start
+            date contract_start
         }
 
         WORKER_CLOCK {
             int worker_clock_id PK
             int worker_id FK
-            DATETIME clock_in
-            DATETIME clock_out
+            datetime clock_in
+            datetime clock_out
         }
 
         EMERGENCY_CONTACT {
@@ -67,77 +67,78 @@ erDiagram
     EMERGENCY_CONTACT o{--|| PERSON : has
     WORKER o|--|| PERSON : has
 
-    subgraph Order
-        ORDERS {
-            int order_id PK
+    subgraph Request
+        REQUEST {
+            int request_id PK
             int organization_id FK
             int person_id FK
             int worker_id FK
-            varchar(16) status
-            DATETIME order_placed_time
-            DATETIME assignment_time
-            DATETIME order_handled_time
         }
-        
-       INDIVIDUAL_TARGET {
-           int shipping_target_id PK
-           int person_id FK
-           varchar(128) full_name
-           varchar(128) email_address
-           varchar(16) phone_number
-           varchar(255) address
-           varchar(16) post_number
-           varchar(255) city
 
-       } 
+        REQUEST_STATUS_HISTORY {
+            int request_status_history_id PK
+            int request_id FK
+            enum status
+            datetime status_time
+        }
 
-       ORGANIZATION_TARGET {
-           int shipping_target_id PK
-           int organization_id FK
-           varchar(255) address
-           varchar(16) post_number
-           varchar(255) city
+        INDIVIDUAL_TARGET {
+            int individual_target_id PK
+            int person_id FK
+            varchar(120) full_name
+            varchar(120) email_address
+            varchar(255) address
+            int post_number
+            varchar(255) city
+        }
 
-       } 
+        ORGANIZATION_TARGET {
+            int organization_target_id PK
+            int organization_id FK
+            varchar(255) address
+            int post_number
+            varchar(255) city
+        }
 
-        ORDERS_ITEM {
-            int order_item_id PK
-            int order_id FK
+        REQUEST_ITEM {
+            int request_item_id PK
+            int request_id FK
             int product_id FK
             int num_items
         }
 
-        ORDERS ||--|{ ORDERS_ITEM : has
-        ORDERS ||--o| INDIVIDUAL_TARGET : has
-        ORDERS ||--o| ORGANIZATION_TARGET : has
+        REQUEST ||--|{ REQUEST_ITEM : has
+        REQUEST ||--o{ REQUEST_STATUS_HISTORY : has
+        REQUEST ||--o| INDIVIDUAL_TARGET : has
+        REQUEST ||--o| ORGANIZATION_TARGET : has
     end
 
-    ORDERS_ITEM o{--|| PRODUCT : has
-    ORDERS o{--o| WORKER : handles
+    REQUEST_ITEM o{--|| PRODUCT : has
+    REQUEST o{--o| WORKER : handles
 
     subgraph Product
         PRODUCT {
             int product_id PK
             varchar(255) product_name
             varchar(16) location
-            int price
+            decimal(10,2) price
             int stock
         }
 
-        DELIVERY {
+        STOCK_DELIVERY {
             int delivery_id PK
             int product_id FK
             int quantity
-            DATETIME product_delivery_request_time
-            DATETIME expected_delivery_time
-            varchar(16) status
+            date order_placed
+            date expected_delivery_time
+            enum status
         }
 
-        PRODUCT ||--o{ DELIVERY : has
+        PRODUCT ||--o{ STOCK_DELIVERY : has
     end
 
-    PERSON o|--o{ ORDERS : places
-    ORGANIZATION o|--o{ ORDERS : places
+    PERSON o|--o{ REQUEST : places
+    ORGANIZATION o|--o{ REQUEST : places
 ```
 
 Diagram above gives a very high level look on the desired flow of the warehouse. 
