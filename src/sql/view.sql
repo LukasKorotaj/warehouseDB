@@ -8,6 +8,8 @@ SELECT eme.emergency_contact_id, p.full_name, wp.full_name AS worker_name, eme.r
        INNER JOIN Person AS wp
             ON w.person_id = wp.person_id;
 
+-- Workers with person_id IS NULL do not appear
+-- because their worker_id is tied to person_id
 CREATE VIEW v_Worker_Info AS
 SELECT w.worker_id, w.alias, p.full_name, p.phone_number, p.email_address FROM Worker AS w
        INNER JOIN Person AS p
@@ -32,6 +34,7 @@ SELECT req.request_id,
        CASE WHEN req.person_id IS NULL
             THEN 'Organization' ELSE 'Individual' END AS type,
        rsh.status,
+       rsh.status_time,
        w.alias AS assigned_alias
 FROM Request AS req
 INNER JOIN RequestItem AS ri
@@ -50,13 +53,4 @@ LEFT JOIN Worker AS w
        ON w.worker_id = req.worker_id
 GROUP BY req.request_id, req.person_id, req.organization_id,
          p.full_name, o.organization_name, rsh.status, w.alias
-ORDER BY req.request_id;
-/
-USE WarehouseDB;
-SELECT * FROM v_Request_Info;
-/
-USE WarehouseDB;
-SELECT * FROM RequestStatusHistory as rhi
-       WHERE rhi.request_id = 2;
-SELECT * FROM Request as req
-       WHERE req.request_id = 2
+ORDER BY rsh.status_time, req.request_id;
