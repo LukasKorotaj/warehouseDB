@@ -1,10 +1,10 @@
 [project]
-name = "warehouse-projekt"
+name = "WarehouseDB"
 version = "0.1.0"
-description = "Add your description here"
+description = "Project for DEV26M"
 readme = "README.md"
 authors = [
-    { name = "Lukas Korotaj", email = "lu0026ko-s@student.lu.se" }
+    { name = "Lukas Korotaj", email = "lukas.korotaj.@gmail.com" }
 ]
 requires-python = ">=3.14"
 dependencies = [
@@ -13,9 +13,6 @@ dependencies = [
     "fastapi[standard]>=0.165.2",
     "mysql-connector-python==9.5.0",
 ]
-
-[project.scripts]
-warehouse-projekt = "warehouse_projekt:main"
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
