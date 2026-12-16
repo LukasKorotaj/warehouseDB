@@ -135,7 +135,7 @@ FROM Product AS p
 LEFT JOIN StockDelivery AS sd ON sd.product_id = p.product_id
 GROUP BY p.product_id, p.product_name, p.stock
 ORDER BY p.stock
-LIMIT 20;
+LIMIT 20 OFFSET 0;
 
 -- The tent with id 142 looks useless.
 -- Lets delete it.
