@@ -48,10 +48,12 @@ WHERE q.full_name LIKE 'Piotr%'
 -- Lets get him started with some requests
 /
 USE WarehouseDB;
-/* Maybe we should spare him and give him some small order first.
-Luckily our admin stayed awake yesterday so we have this
-cool view!
-It sorts the orders by their time, so the oldest ones come first.*/
+
+-- Maybe we should spare him and give him some small order first.
+-- Luckily our admin stayed awake yesterday so we have this
+-- cool view!
+-- It sorts the orders by their time, so the oldest ones come first.
+
 SELECT q.request_id, q.num_items, q.party_name, q.status_time FROM v_Request_Info AS q
 WHERE q.status = 'queue';
 /
@@ -61,7 +63,7 @@ NOTE: run with --seed 70 this should be the same */
 USE WarehouseDB;
 UPDATE Request AS req
 SET req.worker_id = 13
-WHERE req.request_id = 352;
+WHERE req.request_id = 443;
 /
 -- Look at him go! Piors first request.
 USE WarehouseDB;
@@ -84,6 +86,7 @@ so we are forced to let her go.*/
 /* She has some requests, let's see
 what happens to her when she no longer
 exists in the database.*/
+
 USE WarehouseDB;
 
 SELECT * FROM Request as req
@@ -120,3 +123,26 @@ WHERE req.worker_id = 11;
 
 SELECT * FROM v_Worker_Info;
 /
+/* I guess it is time now to clean up
+our system from products we no longer sell.
+Lets find items that we have 0 in stock and
+0 deliveries planned.*/
+
+USE WarehouseDB;
+SELECT p.product_id, p.product_name, p.stock,
+       COUNT(sd.delivery_id) AS num_del
+FROM Product AS p
+LEFT JOIN StockDelivery AS sd ON sd.product_id = p.product_id
+GROUP BY p.product_id, p.product_name, p.stock
+ORDER BY p.stock
+LIMIT 20;
+
+-- The tent with id 142 looks useless.
+-- Lets delete it.
+/
+USE WarehouseDB;
+DELETE FROM Product p
+WHERE p.product_id = 142;
+/
+-- If we run the query above we can see that
+-- it is gone!
