@@ -165,7 +165,17 @@ python3 -m venv .venv
 source .venv/bin/activate # Use the activation script appropriate for your shell
 ```
 
-When in the virtual environment, run FastAPI:
+When in the virtual environment, install the required pacakges:
+
+```
+pip install .
+
+# OR, depending on pip version
+
+pip install -r requirements.txt
+```
+
+Run FastAPI command from the virtual environment: 
 
 ```
 fastapi run --host 127.0.0.1 --port 8000 src/warehousedb/main.py # Port 8000 is the default
