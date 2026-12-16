@@ -15,7 +15,6 @@ SELECT w.worker_id, w.alias, p.full_name, p.phone_number, p.email_address FROM W
        INNER JOIN Person AS p
              ON w.person_id = p.person_id;
 
--- help me
 CREATE VIEW v_Request_Info AS
 WITH latest AS (
     SELECT rhi.request_id,
