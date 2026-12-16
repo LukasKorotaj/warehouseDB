@@ -226,19 +226,26 @@ def gen_worker_clocks(worker_ids: list[int]) -> list[str]:
     return lines
 
 
-def gen_products(product_data: list[dict[str, str]]) -> tuple[list[str], list[int]]:
-    """Generate INSERTs for Product (subset of NUM_PRODUCTS). Returns (lines, product_ids)."""
+def gen_products(product_data: list[dict[str, str]]) -> tuple[list[str], list[int], list[int]]:
+    """Generate INSERTs for Product (subset of NUM_PRODUCTS).
+
+    Returns (lines, all_product_ids, in_stock_product_ids).
+    Only products with stock > 0 are eligible for customer orders.
+    """
     chosen = random.sample(product_data, NUM_PRODUCTS)
     lines: list[str] = []
-    product_ids: list[int] = []
+    all_ids: list[int] = []
+    in_stock_ids: list[int] = []
     for pid, row in enumerate(chosen, start=1):
         name = row["product_name"]
         price = float(row["price"])
         stock = int(row["stock"])
         location = make_location()
         lines.append(f"INSERT INTO Product (product_id, product_name, location, price, stock) VALUES ({pid}, {_esc(name)}, {_esc(location)}, {_lit(price)}, {stock});")
-        product_ids.append(pid)
-    return lines, product_ids
+        all_ids.append(pid)
+        if stock > 0:
+            in_stock_ids.append(pid)
+    return lines, all_ids, in_stock_ids
 
 
 def gen_stock_deliveries(product_ids: list[int]) -> list[str]:
@@ -282,13 +289,20 @@ def gen_requests(org_ids: list[int], person_ids: list[int],
     return lines, meta
 
 
-def gen_request_items(request_ids: list[int], product_ids: list[int]) -> list[str]:
-    """Add 1–MAX_ITEMS_PER_REQUEST items to each request."""
+def gen_request_items(request_ids: list[int], in_stock_ids: list[int]) -> list[str]:
+    """Add 1–MAX_ITEMS_PER_REQUEST items to each request.
+
+    Only products with stock > 0 are eligible — a customer cannot order
+    something that is out of stock.
+    """
+    if not in_stock_ids:
+        return []
+    max_items = min(MAX_ITEMS_PER_REQUEST, len(in_stock_ids))
     lines: list[str] = []
     riid = 1
     for rid in request_ids:
-        num_items = random.randint(1, MAX_ITEMS_PER_REQUEST)
-        chosen = random.sample(product_ids, num_items)
+        num_items = random.randint(1, max(1, max_items))
+        chosen = random.sample(in_stock_ids, num_items)
         for pid in chosen:
             qty = random.randint(1, 25)
             lines.append(f"INSERT INTO RequestItem (request_item_id, request_id, product_id, num_items) VALUES ({riid}, {rid}, {pid}, {qty});")
@@ -477,9 +491,9 @@ def main() -> None:
     sql.section("WorkerClock", wc_lines)
     print(f"       WorkerClock       : {len(wc_lines):>6,} rows")
 
-    prod_lines, product_ids = gen_products(product_data)
+    prod_lines, product_ids, in_stock_ids = gen_products(product_data)
     sql.section("Product", prod_lines)
-    print(f"       Product           : {len(prod_lines):>6,} rows")
+    print(f"       Product           : {len(prod_lines):>6,} rows  ({len(in_stock_ids):,} in stock)")
 
     sd_lines = gen_stock_deliveries(product_ids)
     sql.section("StockDelivery", sd_lines)
@@ -491,7 +505,7 @@ def main() -> None:
 
     request_ids = list(range(1, NUM_REQUESTS + 1))
 
-    ri_lines = gen_request_items(request_ids, product_ids)
+    ri_lines = gen_request_items(request_ids, in_stock_ids)
     sql.section("RequestItem", ri_lines)
     print(f"       RequestItem       : {len(ri_lines):>6,} rows")
 
