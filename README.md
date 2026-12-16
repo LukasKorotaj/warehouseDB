@@ -1,34 +1,13 @@
-# Warehouse Database Project
+# WarehouseDB
+Database a warehouse could have. This project was inspired by [electro:kit](https://www.electrokit.com/) where I have 
+my part time job.
 
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
-NOT FINISHED!
+## ER Diagram
+This ER diagram shows the relations between the different tables. 
+It also shows the types and properties of the tables.
 
-If you see this text this means it is still not morning. It will be done before 09:00. pls.
-
-
-This is a project for DEV26M_DTB. I am planning on simulating a warehouse 
-with a MySQL database. The warehouse is inspired by a warehouse I work out 
-that specializes in small electronics (capacitors, resistors, microcontrollers, ...).
-
-The warehouse is part of an online store. To remove some complications I removed 
-the shipping part. It does not introduce any new concepts and just makes the 
-project larger than it needs to be.
-
-I will expand the description after making the ER diagram as describing parts I 
-potentially will not add just adds extra work.
+Note that the table names are in a different style than the table 
+names in the database. This is due to mermaid diagram limitations.
 
 ```mermaid
 erDiagram
@@ -63,6 +42,7 @@ erDiagram
             int person_id FK
             varchar(10) alias
             date contract_start
+            date deactivated_at
         }
 
         WORKER_CLOCK {
@@ -161,12 +141,46 @@ erDiagram
     ORGANIZATION o|--o{ REQUEST : places
 ```
 
-Diagram above gives a very high level look on the desired flow of the warehouse. 
-Customer can place one or more orders which are then handled by exactly one worker. 
-The worker can have as many orders as they want. Even zero is allowed in case the worker 
-is doing something else. Every order has a status that can be one of: Unhandled, 
-Pending, Done or On Hold. An order contains one or more items. Every item has a single location 
-in the warehouse. An item has a stock that is more than zero, otherwise the customer 
-is not able to order the item. In case a delivery is present for an item, the customer 
-is able to place an order, but that order will be put on hold until the Delivery status is 
-"Handled". Other statuses for the delivery can be Placed, In Transit, Delivered and Handled.
+## Run
+Clone and `cd` into the repo:
+
+```
+git clone https://github.com/LukasKorotaj/warehouseDB.git && cd warehouseDB
+```
+
+Run the server:
+
+```
+docker compose up warehouseDB --detach --wait
+```
+
+This may take some time as the data is loaded, for me it takes about 40 seconds. 
+Using the `--wait` flag is recommended to see if the server passes the health check.
+
+Create the virtual python environment:
+
+```
+python3 -m venv .venv
+
+source .venv/bin/activate # Use the activation script appropriate for your shell
+```
+
+When in the virtual environment, run FastAPI:
+
+```
+fastapi run --host 127.0.0.1 --port 8000 src/warehousedb/main.py # Port 8000 is the default
+```
+
+## LLM Usage
+The idea, tables, relationships, views, queries are all completely written by me. That being said, 
+almost all of the FastAPI and HTML code are written by LLMs. As well as the "sub-projects": seeder, 
+generator and scraper. Which were used in generating and inserting data that was used in the database.
+
+A lot of db.py was also written by LLMs. This was not planned. It was a result of poor planning on my side. 
+The generated functions are based on the views and queries I had written myself in SQL.
+
+## Notes
+I enjoyed writing this project and I want to finish it. There is a lot more functionality I wanted to 
+implement that I did not have time for. For example, I added the 'waiting' status for requests with 
+plans to make some kind of worker statistic that was more accurate. WorkerClock is never mentioned 
+in the code as well. 
