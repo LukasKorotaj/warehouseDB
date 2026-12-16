@@ -3,7 +3,7 @@ A tiny FastAPI front-end for the warehouse app.
 
 How to run it (from the project root, where pyproject.toml lives):
 
-    uv run fastapi dev src/warehouse_projekt/main.py
+    uv run fastapi dev src/warehousedb/main.py
 
 Then open the URL it prints, usually http://127.0.0.1:8000
 
@@ -64,7 +64,7 @@ class PersonRequest(BaseModel):
 
 
 class WorkerRequest(BaseModel):
-    person_email: str
+    person_id: int
     alias: str
     contract_start: date
 
@@ -89,12 +89,30 @@ MENU = [
     {
         "title": "People",
         "items": [
+            {
+                "label": "Add person",
+                "endpoint": "/api/add-person",
+                "fields": [
+                    {"name": "full_name", "placeholder": "Full name"},
+                    {"name": "email_address", "placeholder": "Email"},
+                    {"name": "phone_number", "placeholder": "Phone (optional)"},
+                ],
+            },
             {"label": "Find person", "endpoint": "/api/find-person", "prompt": "name"},
         ],
     },
     {
         "title": "Workers",
         "items": [
+            {
+                "label": "Add worker",
+                "endpoint": "/api/add-worker",
+                "fields": [
+                    {"name": "person_id", "placeholder": "Person id"},
+                    {"name": "alias", "placeholder": "Alias (max 10)"},
+                    {"name": "contract_start", "placeholder": "Start date (YYYY-MM-DD)"},
+                ],
+            },
             {"label": "List workers", "endpoint": "/api/list-workers"},
             {"label": "Worker days", "endpoint": "/api/worker-days", "prompt": "worker id"},
             {"label": "Deactivate", "endpoint": "/api/deactivate-worker", "prompt": "worker id"},
@@ -199,9 +217,9 @@ def find_person_route(
 
 @app.post("/api/add-worker")
 def add_worker_route(body: WorkerRequest):
-    """Promote a Person (by email) to a Worker."""
+    """Promote a Person (by id) to a Worker."""
     worker_id = add_worker(
-        person_email=body.person_email,
+        person_id=body.person_id,
         alias=body.alias,
         contract_start=body.contract_start,
     )

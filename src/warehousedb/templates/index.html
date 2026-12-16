@@ -126,6 +126,10 @@
     /* A prompt action is a text box + its button, side by side. */
     .prompt-row { display: flex; gap: 6px; align-items: center; }
 
+    /* A multi-field action (add person / add worker): stacked inputs. */
+    .field-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+    .field-row input { width: 100%; box-sizing: border-box; }
+
     /* Pagination row under the result box. Hidden until a paged action runs. */
     .pager {
       display: none;              /* JS switches this to flex for paged actions */
@@ -181,6 +185,23 @@
                 {{ item.label }}
               </button>
             </div>
+          {% elif item.fields %}
+            {#
+              A multi-field action (add person / add worker). We save the item
+              number so each form gets a unique container id; callFields reads
+              every input inside that container.
+            #}
+            {% set item_index = loop.index %}
+            <div class="field-row" id="fields-{{ menu_index }}-{{ item_index }}">
+              {% for field in item.fields %}
+                <input data-name="{{ field.name }}"
+                       type="{{ field.type or 'text' }}"
+                       placeholder="{{ field.placeholder }}" />
+              {% endfor %}
+            </div>
+            <button onclick="callFields('{{ item.endpoint }}', 'fields-{{ menu_index }}-{{ item_index }}')">
+              {{ item.label }}
+            </button>
           {% else %}
             <!-- A click-only action: pressing the button is enough. -->
             <button onclick="callApi('{{ item.endpoint }}')">{{ item.label }}</button>
@@ -264,6 +285,19 @@
     function callPrompt(endpoint, inputId) {
       const value = document.getElementById(inputId).value;
       callApi(endpoint, { prompt: value }, 1);
+    }
+
+    // callFields is used by multi-field actions (add person / add worker): it
+    // reads every input inside the container with id `containerId` and sends
+    // them as one JSON object. Empty boxes are left out so optional fields
+    // (like phone_number) stay NULL on the server.
+    function callFields(endpoint, containerId) {
+      const body = {};
+      document.getElementById(containerId).querySelectorAll("input").forEach(function (input) {
+        const value = input.value.trim();
+        if (value !== "") body[input.dataset.name] = value;
+      });
+      callApi(endpoint, body, 1);
     }
 
     // Prev/Next re-run the last action one page back / forward.

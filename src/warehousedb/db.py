@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 # ``config.py`` lives at the project root, two levels above this file
-# (src/warehouse_projekt/db.py -> src -> project root). We put the root on
+# (src/warehousedb/db.py -> src -> project root). We put the root on
 # sys.path so ``import config`` works no matter which directory the app is
 # launched from.
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,15 +84,15 @@ def find_person(
 
 def add_worker(
     *,
-    person_email: str,
+    person_id: int,
     alias: str,
     contract_start: date | str,
 ) -> int:
     with cursor(commit=True) as cur:
         cur.execute(
             "INSERT INTO Worker (person_id, alias, contract_start) "
-            "SELECT person_id, %s, %s FROM Person WHERE email_address = %s",
-            (alias, contract_start, person_email),
+            "VALUES (%s, %s, %s)",
+            (person_id, alias, contract_start),
         )
         return cur.lastrowid
 
