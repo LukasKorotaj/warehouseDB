@@ -126,6 +126,16 @@
     /* A prompt action is a text box + its button, side by side. */
     .prompt-row { display: flex; gap: 6px; align-items: center; }
 
+    /* Pagination row under the result box. Hidden until a paged action runs. */
+    .pager {
+      display: none;              /* JS switches this to flex for paged actions */
+      gap: 8px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .pager button:disabled { opacity: 0.4; cursor: default; }
+    #page-label { color: var(--muted); }
+
     /* The light/dark switch, pinned to the top-right corner. */
     .theme-toggle {
       position: fixed;
@@ -185,12 +195,33 @@
   <h2>Result</h2>
   <pre id="output">Nothing yet...</pre>
 
+  <!--
+    Pagination controls. They only appear for endpoints that return paging
+    metadata (page / has_more), i.e. the list and search buttons. Prev/Next
+    re-run the last action with a different ?page= value.
+  -->
+  <div id="pager" class="pager">
+    <button id="prev-page" title="Previous page">← Prev</button>
+    <span id="page-label"></span>
+    <button id="next-page" title="Next page">Next →</button>
+  </div>
+
   <script>
+    // How many rows each list/search action asks for per page.
+    const PAGE_SIZE = 10;
+
+    // The last list/search action, so Prev/Next can repeat it on another page.
+    // Null until a paged endpoint has been called at least once.
+    let lastCall = null;
+
     // callApi POSTs to one of our routes and prints the JSON that comes back.
     //
-    //   url  -> which backend route to call, e.g. "/api/list-products"
+    //   url  -> which backend route to call, e.g. "/api/list-workers"
     //   body -> optional object to send as JSON (prompt actions use this)
-    async function callApi(url, body) {
+    //   page -> which page to request (1-based); defaults to 1
+    async function callApi(url, body, page) {
+      const pageToUse = page || 1;
+
       // Build the request. We always send JSON.
       const options = {
         method: "POST",
@@ -201,18 +232,51 @@
         options.body = JSON.stringify(body);
       }
 
-      // Ask the backend for a result and show it on the page.
-      const response = await fetch(url, options);
+      // Ask the backend for the requested page and show it on the page.
+      const sep = url.includes("?") ? "&" : "?";
+      const fetchUrl = url + sep + "page=" + pageToUse + "&page_size=" + PAGE_SIZE;
+      const response = await fetch(fetchUrl, options);
       const data = await response.json();
+
+      lastCall = { url: url, body: body, page: pageToUse };
+      render(data);
+    }
+
+    // render prints the JSON result and, when the endpoint returned paging
+    // metadata, shows the Prev/Next controls.
+    function render(data) {
       document.getElementById("output").textContent = JSON.stringify(data, null, 2);
+
+      const pager = document.getElementById("pager");
+      // Non-paged endpoints (add-person, delete-product, ...) have no "page".
+      if (typeof data.page !== "number") {
+        pager.style.display = "none";
+        return;
+      }
+      pager.style.display = "flex";
+      document.getElementById("page-label").textContent = "Page " + data.page;
+      document.getElementById("prev-page").disabled = data.page <= 1;
+      document.getElementById("next-page").disabled = !data.has_more;
     }
 
     // callPrompt is used by prompt actions: it reads the text box whose id is
     // `inputId` and sends its value to the endpoint as {"prompt": ...}.
     function callPrompt(endpoint, inputId) {
       const value = document.getElementById(inputId).value;
-      callApi(endpoint, { prompt: value });
+      callApi(endpoint, { prompt: value }, 1);
     }
+
+    // Prev/Next re-run the last action one page back / forward.
+    document.getElementById("prev-page").addEventListener("click", function () {
+      if (lastCall && lastCall.page > 1) {
+        callApi(lastCall.url, lastCall.body, lastCall.page - 1);
+      }
+    });
+    document.getElementById("next-page").addEventListener("click", function () {
+      if (lastCall) {
+        callApi(lastCall.url, lastCall.body, lastCall.page + 1);
+      }
+    });
 
     // -----------------------------------------------------------------
     // Only ONE submenu open at a time.
