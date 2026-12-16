@@ -1,8 +1,5 @@
 """
-A tiny FastAPI skeleton for a warehouse app.
-
-The goal of this file is to show you the smallest possible "web page with
-buttons that talk to a backend" so you can copy the patterns into your own code.
+A tiny FastAPI front-end for the warehouse app.
 
 How to run it (from the project root, where pyproject.toml lives):
 
@@ -16,17 +13,18 @@ makes experimenting very fast.
 The page itself lives in the templates/ folder (templates/index.html) and is
 rendered with Jinja2, so HTML stays out of this Python file.
 
-NOTE: There is NO database code here. Every function in the "DATABASE LAYER"
-section just returns fake data. Those are the exact places where you will later
-paste your own mysqlx-connector queries. I left TODO comments to mark them.
+The actual MySQL queries live in db.py, which connects through config.py /
+config.json using the mysql-connector-python package. This file only deals
+with HTTP.
 """
 
 # `Path` lets us find the templates/ folder relative to this file, so the app
 # works no matter where you run it from.
+from datetime import date
 from pathlib import Path
 
 # FastAPI is the web framework: it turns Python functions into HTTP endpoints.
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 
 # HTMLResponse lets a route return an HTML document instead of JSON.
 from fastapi.responses import HTMLResponse
@@ -35,98 +33,86 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 # BaseModel lets FastAPI read/validate JSON that the browser sends us.
-# When a button sends {"prompt": "..."} we receive it as an object with
-# a `.prompt` attribute.
 from pydantic import BaseModel
+
+# All MySQL access lives in db.py, which uses the connection from config.py.
+# Importing the query functions keeps these routes short and readable.
+from .db import *
 
 # ---------------------------------------------------------------------------
 # THE APP OBJECT
 # ---------------------------------------------------------------------------
-# `app` is the single object that ties everything together. It is what the
-# `fastapi dev` command looks for. Keep the name `app`.
-#
-# `title` only shows up in the auto-generated docs at /docs.
 app = FastAPI(title="Warehouse Projekt")
 
 
 # ---------------------------------------------------------------------------
-# DATABASE LAYER  (placeholders -- replace the bodies with your mysqlx code)
+# REQUEST BODY MODELS
 # ---------------------------------------------------------------------------
-# Keeping database access in separate functions keeps your routes short and
-# readable, and gives you exactly one place to add your real queries later.
-#
-# A typical real version would look something like (pseudo-code, do it yourself):
-#
-#     import mysqlx
-#     session = mysqlx.get_session({...})
-#     return session.sql("SELECT * FROM products").execute().fetch_all()
-#
-# For now these return hard-coded values so the example runs with zero setup.
-
-def db_list_products() -> list[dict]:
-    """Return all products from the warehouse."""
-    # TODO: replace with your real mysqlx query.
-    return [
-        {"id": 1, "name": "Widget", "quantity": 10},
-        {"id": 2, "name": "Gadget", "quantity": 0},
-        {"id": 3, "name": "Sprocket", "quantity": 3},
-    ]
-
-
-def db_count_low_stock() -> int:
-    """Count products whose quantity is low (e.g. below 5)."""
-    # TODO: replace with "SELECT COUNT(*) ... WHERE quantity < 5".
-    return 2
-
-
-def db_search(term: str) -> list[dict]:
-    """Find products whose name matches a search term."""
-    # TODO: replace with a real query using a parameterised LIKE, e.g.
-    #       "SELECT ... WHERE name LIKE %s" with a "%term%" parameter.
-    return [{"id": 99, "name": f"Match for {term!r}", "quantity": 7}]
-
-
-# ---------------------------------------------------------------------------
-# REQUEST BODY MODEL
-# ---------------------------------------------------------------------------
-# This describes the JSON a "prompt" button sends to us.
-# FastAPI automatically checks that the incoming JSON has a "prompt" field,
-# and will return an error automatically if it is missing or not a string.
+# These describe the JSON the browser sends us. FastAPI validates it and
+# returns an error automatically if a field is missing or the wrong type.
 
 class PromptRequest(BaseModel):
+    """The single text box used by most buttons."""
+
     prompt: str
+
+
+class PersonRequest(BaseModel):
+    full_name: str
+    email_address: str
+    phone_number: str | None = None
+
+
+class WorkerRequest(BaseModel):
+    person_email: str
+    alias: str
+    contract_start: date
+
+
+class AssignRequest(BaseModel):
+    request_id: int
+    worker_id: int
 
 
 # ---------------------------------------------------------------------------
 # TEMPLATES
 # ---------------------------------------------------------------------------
-# Instead of embedding a big HTML string in Python (awkward to read, and easy
-# to break with a stray quote), the page now lives in templates/index.html and
-# is rendered with Jinja2, which already ships with FastAPI.
-#
-# Jinja2Templates just points at the folder. We build the path from __file__
-# so it works no matter which directory you launch the app from.
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 # The menu is defined here as DATA, not as HTML. Each entry is one top-level
 # menu, and its "items" are the buttons grouped under it -- that group is the
-# submenu. Adding a menu, or a button inside one, is just another dict here, so
-# you never retype an endpoint in the HTML (and cannot mistype it).
+# submenu.
 #
 # An item may also have a "prompt" key. If present, the template renders a text
 # box next to the button and sends whatever is typed as {"prompt": ...}.
 MENU = [
     {
-        "title": "Products",
+        "title": "People",
         "items": [
-            {"label": "List products", "endpoint": "/api/list-products"},
-            {"label": "Search", "endpoint": "/api/search", "prompt": "search term"},
+            {"label": "Find person", "endpoint": "/api/find-person", "prompt": "name"},
         ],
     },
     {
-        "title": "Stock",
+        "title": "Workers",
         "items": [
-            {"label": "Count low stock", "endpoint": "/api/low-stock-count"},
+            {"label": "List workers", "endpoint": "/api/list-workers"},
+            {"label": "Worker days", "endpoint": "/api/worker-days", "prompt": "worker id"},
+            {"label": "Deactivate", "endpoint": "/api/deactivate-worker", "prompt": "worker id"},
+            {"label": "Anonymize", "endpoint": "/api/anonymize-worker", "prompt": "worker id"},
+        ],
+    },
+    {
+        "title": "Requests",
+        "items": [
+            {"label": "Queued requests", "endpoint": "/api/queued-requests"},
+            {"label": "Requests by worker", "endpoint": "/api/worker-requests", "prompt": "worker id"},
+        ],
+    },
+    {
+        "title": "Products",
+        "items": [
+            {"label": "Stock & deliveries", "endpoint": "/api/products-with-deliveries"},
+            {"label": "Delete product", "endpoint": "/api/delete-product", "prompt": "product id"},
         ],
     },
 ]
@@ -135,18 +121,9 @@ MENU = [
 # ---------------------------------------------------------------------------
 # ROUTES
 # ---------------------------------------------------------------------------
-# A "route" is a URL + an HTTP method (GET, POST, ...) mapped to a function.
-#   @app.get("/")            -> browser visiting "/" runs the function
-#   @app.post("/api/...")    -> our JavaScript fetch() runs the function
-#
-# Returning a dict makes FastAPI automatically send it back as JSON.
-
-
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
     """Render templates/index.html with the data it needs."""
-    # `request` is required as the first argument to TemplateResponse.
-    # The dict is the "context": the variables the template can use with {{ }}.
     return templates.TemplateResponse(
         request,
         "index.html",
@@ -154,29 +131,176 @@ def index(request: Request):
     )
 
 
-# --- Click-only endpoints ---------------------------------------------------
-# These need no input: pressing the button is enough. They just run a query.
-
-@app.post("/api/list-products")
-def list_products():
-    """Button: List products -> returns all rows."""
-    rows = db_list_products()
-    return {"action": "list-products", "rows": rows}
+def _int(prompt: str, field: str) -> int:
+    """Turn a text box value into an int, with a clean 400 on bad input."""
+    try:
+        return int(prompt)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"{field} must be a number")
 
 
-@app.post("/api/low-stock-count")
-def low_stock_count():
-    """Button: Count low stock -> returns a single number."""
-    count = db_count_low_stock()
-    return {"action": "low-stock-count", "count": count}
+# Pagination defaults. `page` is 1-based and both values can be overridden via
+# the query string, e.g. POST /api/list-workers?page=2&page_size=20
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
 
 
-# --- Prompt endpoint --------------------------------------------------------
-# This one receives the JSON body we declared in PromptRequest.
-# FastAPI validates it and hands it to us as the `body` argument.
+def _page(page: int, page_size: int) -> tuple[int, int, int]:
+    """Clamp the requested page and turn it into (page, page_size, offset)."""
+    page = max(1, page)
+    page_size = min(max(1, page_size), MAX_PAGE_SIZE)
+    return page, page_size, (page - 1) * page_size
 
-@app.post("/api/search")
-def search(body: PromptRequest):
-    """Button: Search -> uses the typed text as a query parameter."""
-    rows = db_search(body.prompt)
-    return {"action": "search", "term": body.prompt, "rows": rows}
+
+def _paged(rows: list[dict], page: int, page_size: int) -> dict:
+    """Wrap a page of rows with paging metadata.
+
+    The query fetches one extra row (page_size + 1) as a look-ahead so we know
+    whether a next page exists without a second COUNT query.
+    """
+    return {
+        "page": page,
+        "page_size": page_size,
+        "has_more": len(rows) > page_size,
+        "rows": rows[:page_size],
+    }
+
+
+# --- People -----------------------------------------------------------------
+
+@app.post("/api/add-person")
+def add_person_route(body: PersonRequest):
+    """Insert a Person and return the new row's id."""
+    person_id = add_person(
+        full_name=body.full_name,
+        email_address=body.email_address,
+        phone_number=body.phone_number,
+    )
+    return {"action": "add-person", "person_id": person_id}
+
+
+@app.post("/api/find-person")
+def find_person_route(
+    body: PromptRequest,
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+):
+    """Find people whose name matches the typed text (paged)."""
+    page, page_size, offset = _page(page, page_size)
+    rows = find_person(full_name=body.prompt, limit=page_size + 1, offset=offset)
+    return {
+        "action": "find-person",
+        "term": body.prompt,
+        **_paged(rows, page, page_size),
+    }
+
+
+# --- Workers ----------------------------------------------------------------
+
+@app.post("/api/add-worker")
+def add_worker_route(body: WorkerRequest):
+    """Promote a Person (by email) to a Worker."""
+    worker_id = add_worker(
+        person_email=body.person_email,
+        alias=body.alias,
+        contract_start=body.contract_start,
+    )
+    return {"action": "add-worker", "worker_id": worker_id}
+
+
+@app.post("/api/list-workers")
+def list_workers_route(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+):
+    """List workers from v_Worker_Info (paged)."""
+    page, page_size, offset = _page(page, page_size)
+    rows = list_workers(limit=page_size + 1, offset=offset)
+    return {"action": "list-workers", **_paged(rows, page, page_size)}
+
+
+@app.post("/api/worker-days")
+def worker_days_route(body: PromptRequest):
+    """How many days a worker has been with us."""
+    worker_id = _int(body.prompt, "worker id")
+    days = worker_days(worker_id)
+    return {"action": "worker-days", "worker_id": worker_id, "days": days}
+
+
+@app.post("/api/deactivate-worker")
+def deactivate_worker_route(body: PromptRequest):
+    """Set deactivated_at (today) for a worker."""
+    worker_id = _int(body.prompt, "worker id")
+    changed = deactivate_worker(worker_id)
+    return {"action": "deactivate-worker", "worker_id": worker_id, "changed": changed}
+
+
+@app.post("/api/anonymize-worker")
+def anonymize_worker_route(body: PromptRequest):
+    """Unlink a worker from their Person, keeping their orders."""
+    worker_id = _int(body.prompt, "worker id")
+    changed = anonymize_worker(worker_id)
+    return {"action": "anonymize-worker", "worker_id": worker_id, "changed": changed}
+
+
+# --- Requests ---------------------------------------------------------------
+
+@app.post("/api/queued-requests")
+def queued_requests_route(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+):
+    """List requests currently in the 'queue' status, oldest first (paged)."""
+    page, page_size, offset = _page(page, page_size)
+    rows = list_requests_by_status(limit=page_size + 1, offset=offset)
+    return {"action": "queued-requests", **_paged(rows, page, page_size)}
+
+
+@app.post("/api/assign-request")
+def assign_request_route(body: AssignRequest):
+    """Give a request to a worker."""
+    changed = assign_request(body.request_id, body.worker_id)
+    return {
+        "action": "assign-request",
+        "request_id": body.request_id,
+        "worker_id": body.worker_id,
+        "changed": changed,
+    }
+
+
+@app.post("/api/worker-requests")
+def worker_requests_route(
+    body: PromptRequest,
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+):
+    """List the requests assigned to a worker (paged)."""
+    worker_id = _int(body.prompt, "worker id")
+    page, page_size, offset = _page(page, page_size)
+    rows = list_requests_by_worker(worker_id, limit=page_size + 1, offset=offset)
+    return {
+        "action": "worker-requests",
+        "worker_id": worker_id,
+        **_paged(rows, page, page_size),
+    }
+
+
+# --- Products ---------------------------------------------------------------
+
+@app.post("/api/products-with-deliveries")
+def products_with_deliveries_route(
+    page: int = 1,
+    page_size: int = DEFAULT_PAGE_SIZE,
+):
+    """Products with stock and planned delivery count, lowest stock first (paged)."""
+    page, page_size, offset = _page(page, page_size)
+    rows = list_products_with_deliveries(limit=page_size + 1, offset=offset)
+    return {"action": "products-with-deliveries", **_paged(rows, page, page_size)}
+
+
+@app.post("/api/delete-product")
+def delete_product_route(body: PromptRequest):
+    """Delete a product by id."""
+    product_id = _int(body.prompt, "product id")
+    deleted = delete_product(product_id)
+    return {"action": "delete-product", "product_id": product_id, "deleted": deleted}
